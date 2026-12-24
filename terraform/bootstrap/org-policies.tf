@@ -13,6 +13,7 @@ locals {
   enforced_boolean_constraints = {
     # No service account keys anywhere. We use WIF, so nobody needs one.
     "iam.disableServiceAccountKeyCreation" = "No long-lived JSON keys; CI uses WIF."
+    "iam.disableServiceAccountKeyUpload"   = "No bringing your own keys either."
 
     # Default service accounts don't get the "Editor" role automatically.
     "iam.automaticIamGrantsForDefaultServiceAccounts" = "Default SAs start with no roles."
@@ -33,6 +34,28 @@ locals {
     "storage.uniformBucketLevelAccess" = "No per-object ACLs."
     "storage.publicAccessPrevention"   = "No public buckets."
   }
+}
+
+# ─── Adopting policies Google already set ───────────────────────────────────
+# Our organization was created with these four already enforced (checked with
+# "gcloud resource-manager org-policies list --organization=977234001720").
+# Creating them again would fail with "already exists". An IMPORT block tells Terraform:
+# "this resource already exists; record it in state and manage it from now on".
+# It runs during plan/apply; after the first apply these blocks do nothing and could be deleted.
+locals {
+  preexisting_policies = [
+    "iam.automaticIamGrantsForDefaultServiceAccounts",
+    "iam.disableServiceAccountKeyCreation",
+    "iam.disableServiceAccountKeyUpload",
+    "storage.uniformBucketLevelAccess",
+  ]
+}
+
+import {
+  for_each = var.enable_org_policies ? toset(local.preexisting_policies) : toset([])
+
+  to = google_org_policy_policy.enforced[each.value]
+  id = "organizations/${var.org_id}/policies/${each.value}"
 }
 
 resource "google_org_policy_policy" "enforced" {
