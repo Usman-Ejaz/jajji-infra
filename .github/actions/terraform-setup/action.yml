@@ -47,6 +47,10 @@ runs:
 
     # init downloads the provider (checked against .terraform.lock.hcl) and connects
     # to the state bucket.
+    # FIRST RUN ONLY: if a stack has never been applied, its state file doesn't exist yet
+    # and init tries to create it. That's a write, so the read-only tf-plan identity fails
+    # with "storage.objects.create … default.tflock". Expected: run Apply once (tf-apply can
+    # write), and every plan after that only reads.
     - name: Init ${{ inputs.stack }}
       shell: bash
       env:
