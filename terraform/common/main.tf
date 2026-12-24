@@ -90,8 +90,15 @@ resource "google_artifact_registry_repository_iam_member" "image_pusher" {
 
 # Only a job on the main branch may become the image pusher. A pull request (even from a
 # teammate) builds and scans images but can't publish them.
+# WHY attribute.ref AND NOT THE SUBJECT: the first version granted the exact subject
+# "repo:<repo>:ref:refs/heads/main". The first real run was refused (403 getAccessToken),
+# because GitHub's "sub" claim doesn't always have that shape: a repository can customise
+# it, and some events format it differently. attribute.ref comes straight from the token's
+# "ref" claim, which is always "refs/heads/main" for a job on main. Since this pool only
+# admits jajji-platform tokens (attribute_condition), "ref = main" means exactly
+# "a jajji-platform job on main". Pull requests have ref "refs/pull/N/merge" and stay out.
 resource "google_service_account_iam_member" "image_pusher_wif" {
   service_account_id = google_service_account.image_pusher.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "${module.app_wif.principal_prefix}repo:${var.app_repository}:ref:refs/heads/main"
+  member             = "${module.app_wif.ref_principal_prefix}refs/heads/main"
 }

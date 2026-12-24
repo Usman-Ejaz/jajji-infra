@@ -23,6 +23,11 @@ output "app_wif_provider" {
   value       = module.app_wif.provider_name
 }
 
+output "app_wif_ref_principal_prefix" {
+  description = "Append a git ref (refs/heads/main) to get every jajji-platform job on that branch."
+  value       = module.app_wif.ref_principal_prefix
+}
+
 output "app_wif_principal_prefix" {
   description = "Used by production to let the app repo's deploy job become the deployer."
   value       = module.app_wif.principal_prefix

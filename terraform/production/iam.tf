@@ -85,12 +85,13 @@ resource "google_service_account" "deployer" {
 }
 
 # Only a job of the app repo running on main (a push/merge to main deploys). PR branches
-# get a different subject and can't deploy. Anyone who can push to main can deploy, so keep
+# have a different ref and can't deploy. (Same reasoning as image_pusher_wif in common/main.tf:
+# we match the token's "ref", not its "sub", whose format GitHub doesn't guarantee.) Anyone who can push to main can deploy, so keep
 # write access to jajji-platform to the people you'd trust with production anyway.
 resource "google_service_account_iam_member" "deployer_wif" {
   service_account_id = google_service_account.deployer.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "${local.common.app_wif_principal_prefix}repo:${local.common.app_repository}:ref:refs/heads/main"
+  member             = "${local.common.app_wif_ref_principal_prefix}refs/heads/main"
 }
 
 # Open an IAP tunnel to THIS instance only.
