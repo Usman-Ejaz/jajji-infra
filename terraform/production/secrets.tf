@@ -31,3 +31,35 @@ resource "google_secret_manager_secret" "app_env" {
 
   depends_on = [google_project_service.apis]
 }
+
+# ─── Cloudflare origin certificate (what the VM shows Cloudflare) ────────────
+#
+# Cloudflare → SSL/TLS → Origin Server → Create Certificate gives you two pieces of text:
+#   the certificate (public)  → jajji-origin-cert
+#   the private key (SECRET)  → jajji-origin-key
+# Same rule as above: Terraform makes the boxes, a human adds the values, and Ansible
+# copies them onto the VM (/opt/jajji/certs, root-only) using the VM's own identity.
+#
+# Why Secret Manager and not a file in the Ansible repo: the key never sits in git, on a
+# laptop or in CI logs, every read is audit-logged, and replacing the cert is one command.
+
+resource "google_secret_manager_secret" "origin_tls" {
+  for_each = toset(["jajji-origin-cert", "jajji-origin-key"])
+
+  project   = var.project_id
+  secret_id = each.value
+
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+
+  labels = {
+    app = "jajji"
+  }
+
+  depends_on = [google_project_service.apis]
+}

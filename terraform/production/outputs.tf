@@ -28,3 +28,8 @@ output "app_env_secret" {
 output "backup_bucket" {
   value = google_storage_bucket.backups.name
 }
+
+output "origin_tls_secrets" {
+  description = "Add the Cloudflare origin certificate and key as versions of these secrets."
+  value       = [for s in google_secret_manager_secret.origin_tls : s.secret_id]
+}

@@ -42,6 +42,18 @@ resource "google_secret_manager_secret_iam_member" "vm_reads_env" {
   member    = "serviceAccount:${google_service_account.vm.email}"
 }
 
+# The VM reads the origin certificate and key (Ansible installs them for Caddy).
+# Granted per secret, not project-wide: a new secret added later is NOT readable by the
+# VM until someone grants it here on purpose.
+resource "google_secret_manager_secret_iam_member" "vm_reads_origin_tls" {
+  for_each = google_secret_manager_secret.origin_tls
+
+  project   = var.project_id
+  secret_id = each.value.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.vm.email}"
+}
+
 # Cross-project grant: the registry is in jajji-common.
 resource "google_artifact_registry_repository_iam_member" "vm_pulls_images" {
   project    = local.common.project_id
