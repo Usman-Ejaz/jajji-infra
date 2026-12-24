@@ -1,0 +1,31 @@
+# Terraform's download folder (providers, modules). Recreated by "terraform init".
+**/.terraform/*
+
+# State files must NEVER be in git: they can hold sensitive values and live in the GCS bucket.
+# (Only the bootstrap stack has local state, and only until its first migration.)
+*.tfstate
+*.tfstate.*
+
+# Saved plans and their text output.
+tfplan
+*.tfplan
+plan.txt
+
+# Crash logs can contain sensitive data.
+crash.log
+crash.*.log
+
+# Personal overrides and CLI config (may hold tokens).
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
+
+# Anything that looks like an env file with real values.
+*.env
+.env*
+!*.env.example
+
+# KEEP .terraform.lock.hcl in git: it pins exact provider builds + checksums.

@@ -1,0 +1,23 @@
+# Dependabot opens a PR when a new version of a provider or an action comes out.
+# The PR runs the normal pipeline, so you see the plan before you merge any upgrade.
+version: 2
+updates:
+  - package-ecosystem: terraform
+    directories:
+      - "/terraform/bootstrap"
+      - "/terraform/common"
+      - "/terraform/production"
+      - "/terraform/modules/github-wif"
+    schedule:
+      interval: weekly
+    groups:
+      google-provider:
+        patterns: ["hashicorp/google"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
