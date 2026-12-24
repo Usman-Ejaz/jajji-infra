@@ -12,11 +12,17 @@ output "provider_name" {
 
 # Helpers so callers don't hand-build these long strings (and get them wrong).
 #
-#   principal://…/subject/SUBJECT       → exactly ONE GitHub identity, e.g. one repo + one environment
+#   principal://…/subject/SUBJECT              → one repo + one branch, e.g. "repo:O/R:ref:refs/heads/main"
 #   principalSet://…/attribute.repository/REPO → every job in that repo (any branch, any PR)
+#   principalSet://…/attribute.event_ref/EVENT:REF → jobs started a certain way on a certain branch
 output "principal_prefix" {
   description = "Append a GitHub subject to get one exact principal."
   value       = "principal://iam.googleapis.com/${google_iam_workload_identity_pool.this.name}/subject/"
+}
+
+output "event_ref_principal_prefix" {
+  description = "Append EVENT:REF, e.g. workflow_dispatch:refs/heads/main. Combine with the pool's repository condition."
+  value       = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.this.name}/attribute.event_ref/"
 }
 
 output "repository_principal_prefix" {

@@ -37,12 +37,16 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   display_name                       = "GitHub Actions"
 
   # Copy claims from GitHub's token into Google attributes we can match on later.
-  #   google.subject       → e.g. "repo:Usman-Ejaz/jajji-platform:environment:production"
+  #   google.subject       → e.g. "repo:Usman-Ejaz/jajji-platform:ref:refs/heads/main"
   #   attribute.repository → e.g. "Usman-Ejaz/jajji-platform"
+  #   attribute.event_ref  → e.g. "workflow_dispatch:refs/heads/main"
+  #       = HOW the job was started + WHICH branch. Lets us say "only a manual run on main"
+  #       (GitHub Free has no environment approvals, so this is our gate; see the guide §6).
   attribute_mapping = {
     "google.subject"       = "assertion.sub"
     "attribute.repository" = "assertion.repository"
     "attribute.ref"        = "assertion.ref"
+    "attribute.event_ref"  = "assertion.event_name + ':' + assertion.ref"
   }
 
   # !!! THE MOST IMPORTANT LINE IN THIS FILE !!!

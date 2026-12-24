@@ -3,12 +3,12 @@
 #   tf-plan  : READ-ONLY. Used on every pull request to show "what would change".
 #              Anyone who can open a PR can make it run, so it must not be able to change
 #              anything, not even the state file.
-#   tf-apply : CAN CHANGE THINGS. Used only after a PR is merged to main AND a reviewer
-#              approves the GitHub "production" environment. GitHub puts the environment
-#              name in the login token, and we only trust that exact token (see the bottom).
+#   tf-apply : CAN CHANGE THINGS. Usable only by a job that a person started by hand
+#              ("Run workflow" button) on the main branch. GitHub writes HOW the job started
+#              and WHICH branch into the login token, and Google checks it (see the bottom).
 #
-# This split is the core DevSecOps idea for infrastructure: the power to change production
-# needs both a merged review AND a manual approval.
+# This split is the core DevSecOps idea for infrastructure: changing production needs the
+# code to be on main AND a person to deliberately press the button.
 
 resource "google_service_account" "tf_plan" {
   project      = var.bootstrap_project_id
@@ -21,7 +21,7 @@ resource "google_service_account" "tf_apply" {
   project      = var.bootstrap_project_id
   account_id   = "tf-apply"
   display_name = "Terraform apply (CI)"
-  description  = "Runs terraform apply after merge + approval in ${var.infra_repository}."
+  description  = "Runs terraform apply: manual run on main in ${var.infra_repository} only."
 }
 
 # ─── Roles per managed project ──────────────────────────────────────────────
@@ -148,12 +148,14 @@ resource "google_service_account_iam_member" "tf_plan_wif" {
   member             = "${module.infra_wif.repository_principal_prefix}${var.infra_repository}"
 }
 
-# tf-apply: ONLY a job that runs in the GitHub environment "production".
-# GitHub sets the token's subject to "repo:OWNER/NAME:environment:production" for such jobs.
-# The environment has required reviewers + "main branch only" (set in GitHub settings), so
-# this identity can only be used after merge AND a human click.
+# tf-apply: ONLY a job started by hand ("workflow_dispatch") on main.
+# A push, a pull request, the weekly schedule, or a manual run on another branch all produce
+# a different event_ref, and Google refuses them. The pool itself only accepts this repo.
+#
+# If you upgrade to GitHub Team later, you can switch to a protected environment with
+# required reviewers: member = "${module.infra_wif.principal_prefix}repo:${var.infra_repository}:environment:production"
 resource "google_service_account_iam_member" "tf_apply_wif" {
   service_account_id = google_service_account.tf_apply.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "${module.infra_wif.principal_prefix}repo:${var.infra_repository}:environment:production"
+  member             = "${module.infra_wif.event_ref_principal_prefix}workflow_dispatch:refs/heads/main"
 }

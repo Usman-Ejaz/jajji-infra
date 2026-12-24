@@ -7,7 +7,7 @@
 #   • GitHub → Google login (WIF) for the jajji-platform repo + the image-pusher identity.
 #   • The monthly budget alert for the whole Jajji billing.
 #
-# WHO RUNS IT: CI (tf-plan on PRs, tf-apply after merge + approval). Locally only for plan.
+# WHO RUNS IT: CI (tf-plan on PRs, tf-apply on a manual run on main). Locally only for plan.
 # ─────────────────────────────────────────────────────────────────────────────
 
 terraform {

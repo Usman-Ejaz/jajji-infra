@@ -1,9 +1,15 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # Terraform CI/CD for jajji-infra
 #
-#   Pull request ──► checks (fmt, tflint, trivy) ──► plan (read-only identity) ──► comment on PR
-#   Merge to main ──► checks ──► [human approves "production"] ──► apply common, then production
-#   Every Monday  ──► plan ──► FAILS if real infra differs from code ("drift"), so you get an email
+#   Pull request   ──► checks (fmt, tflint, trivy) ──► plan (read-only identity) ──► comment on PR
+#   Merge to main  ──► checks ──► plan  (shows what the next Apply will do; changes nothing)
+#   "Run workflow" ──► checks ──► apply common, then production   (manual, main only)
+#   Every Monday   ──► plan ──► FAILS if real infra differs from code ("drift"), so you get an email
+#
+# Why apply is MANUAL: on GitHub Free, private repos have no "environment approvals".
+# A manual run is our approval: someone must read the plan, then press the button.
+# Google enforces it too: tf-apply only accepts tokens whose event is "workflow_dispatch"
+# on refs/heads/main (terraform/bootstrap/ci-identities.tf).
 #
 # The bootstrap stack is NOT here on purpose: only a human applies it (see terraform/README.md).
 #
@@ -29,7 +35,13 @@ on:
       - ".github/workflows/terraform.yml"
   schedule:
     - cron: "0 3 * * 1" # Monday 03:00 UTC = 08:00 PKT
-  workflow_dispatch: # "Run workflow" button, for a manual re-apply
+  # Actions → Terraform → "Run workflow" (branch: main) = APPLY.
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "apply" to change real infrastructure (read the latest plan first)'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -79,11 +91,11 @@ jobs:
           exit-code: "1"
           hide-progress: true
 
-  # ─── 2. Plan: PRs and the weekly drift check ──────────────────────────────
+  # ─── 2. Plan: PRs, pushes to main, and the weekly drift check ─────────────
   plan:
     name: Plan (${{ matrix.stack }})
     needs: checks
-    if: github.event_name == 'pull_request' || github.event_name == 'schedule'
+    if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -159,16 +171,14 @@ jobs:
           echo "::error::Drift in ${{ matrix.stack }}: real infrastructure differs from the code. Someone changed it in the console, or a merge wasn't applied. Read the plan above."
           exit 1
 
-  # ─── 3. Apply: only main, only after a human approves ──────────────────────
+  # ─── 3. Apply: manual run on main only ─────────────────────────────────────
   apply:
     name: Apply
     needs: checks
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    # Two locks: this "if" (GitHub side) and the tf-apply IAM binding (Google side).
+    # Editing this line can't get around the second one.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm == 'apply'
     runs-on: ubuntu-24.04
-    # The environment's protection rules (required reviewer, main only) make the job WAIT
-    # for approval. It also changes the OIDC subject to "...:environment:production", the
-    # only subject the tf-apply identity trusts.
-    environment: production
     concurrency:
       group: terraform-apply # never two applies at once
       cancel-in-progress: false

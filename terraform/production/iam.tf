@@ -9,7 +9,7 @@
 #
 #   gha-deployer  (GitHub Actions deploy job of the app repo)
 #     • open an IAP tunnel to THIS VM, log in with sudo, nothing else
-#     • usable only by jobs in the GitHub "production" environment (needs approval)
+#     • usable only by jobs of the app repo running on the main branch
 
 resource "google_service_account" "vm" {
   project      = var.project_id
@@ -59,14 +59,16 @@ resource "google_service_account" "deployer" {
   project      = var.project_id
   account_id   = "gha-deployer"
   display_name = "GitHub Actions deployer"
-  description  = "SSH via IAP to jajji-app-1 to run deploy.sh. Used by ${local.common.app_repository} (environment: production)."
+  description  = "SSH via IAP to jajji-app-1 to run deploy.sh. Used by ${local.common.app_repository} (main branch only)."
 }
 
-# Only a job of the app repo running in the GitHub environment "production".
+# Only a job of the app repo running on main (a push/merge to main deploys). PR branches
+# get a different subject and can't deploy. Anyone who can push to main can deploy, so keep
+# write access to jajji-platform to the people you'd trust with production anyway.
 resource "google_service_account_iam_member" "deployer_wif" {
   service_account_id = google_service_account.deployer.name
   role               = "roles/iam.workloadIdentityUser"
-  member             = "${local.common.app_wif_principal_prefix}repo:${local.common.app_repository}:environment:production"
+  member             = "${local.common.app_wif_principal_prefix}repo:${local.common.app_repository}:ref:refs/heads/main"
 }
 
 # Open an IAP tunnel to THIS instance only.
