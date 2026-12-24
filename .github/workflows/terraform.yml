@@ -82,7 +82,7 @@ jobs:
 
       # Misconfigurations (public buckets, open firewalls...) AND committed secrets.
       - name: Trivy (misconfig + secrets)
-        uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
           scan-ref: .
@@ -142,7 +142,7 @@ jobs:
 
       - name: Comment plan on the PR
         if: github.event_name == 'pull_request'
-        uses: actions/github-script@d746ffe35508b1917358783b479e04febd2b8f71 # v9.0.0
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           STACK: ${{ matrix.stack }}
           EXITCODE: ${{ steps.plan.outputs.exitcode }}
