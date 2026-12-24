@@ -1,0 +1,54 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# A "composite action": a few steps packaged under one name, like a function.
+# Every Plan and Apply stage needs the same three things: log in to Google,
+# install Terraform, run "terraform init". Writing them once here means a version
+# bump or a fix happens in ONE place instead of in every job.
+#
+# Use it from a job (after actions/checkout, which must come first so this file exists):
+#   - uses: ./.github/actions/terraform-setup
+#     with:
+#       service_account: ${{ vars.GCP_TF_PLAN_SA }}
+#       stack: common
+# ─────────────────────────────────────────────────────────────────────────────
+name: Terraform setup
+description: Log in to Google Cloud with WIF, install Terraform, and init one stack.
+
+inputs:
+  workload_identity_provider:
+    description: Full WIF provider name (projects/…/providers/github).
+    required: true
+  service_account:
+    description: Which identity to act as (tf-plan = read-only, tf-apply = can change things).
+    required: true
+  stack:
+    description: Folder under terraform/ to init (common or production).
+    required: true
+  terraform_version:
+    description: Terraform version to install.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # No key file anywhere: GitHub hands the job a signed token, Google checks it
+    # against the rules in terraform/bootstrap/ci-identities.tf, and lends the
+    # service account for about an hour.
+    - name: Log in to Google Cloud
+      uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+      with:
+        workload_identity_provider: ${{ inputs.workload_identity_provider }}
+        service_account: ${{ inputs.service_account }}
+
+    - name: Install Terraform
+      uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      with:
+        terraform_version: ${{ inputs.terraform_version }}
+        terraform_wrapper: false # plain output; the wrapper mangles exit codes we rely on
+
+    # init downloads the provider (checked against .terraform.lock.hcl) and connects
+    # to the state bucket.
+    - name: Init ${{ inputs.stack }}
+      shell: bash
+      env:
+        STACK: ${{ inputs.stack }}
+      run: terraform -chdir="terraform/$STACK" init

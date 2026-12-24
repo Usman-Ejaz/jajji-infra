@@ -1,5 +1,15 @@
 # Dependabot opens a PR when a new version of a provider or an action comes out.
 # The PR runs the normal pipeline, so you see the plan before you merge any upgrade.
+#
+# Two kinds of runs come from this file:
+#   • "Dependabot Updates: terraform in /terraform/…": GitHub's own version check.
+#     GitHub names these runs; they can't be renamed. They only open PRs; they never touch GCP.
+#   • "Terraform · Plan · PR #N: deps(…)…": our pipeline running on the PR Dependabot opened.
+#
+# REVIEW TIP: if a PR changes an action's SHA but NOT its version (v1.2.3 → v1.2.3), check
+# the SHA before merging:  git ls-remote https://github.com/OWNER/REPO 'refs/tags/v1.2.3^{}'
+# The "^{}" line is the commit the tag points to; it must match the PR. A tag that moved to
+# different code is a classic supply-chain attack.
 version: 2
 updates:
   - package-ecosystem: terraform
@@ -10,14 +20,25 @@ updates:
       - "/terraform/modules/github-wif"
     schedule:
       interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Karachi
+    # PR title becomes e.g. "deps(terraform): bump the google-provider group …"
+    commit-message:
+      prefix: "deps(terraform)"
     groups:
-      google-provider:
-        patterns: ["hashicorp/google"]
+      google-provider: # one PR for google + google-beta, not one per directory
+        patterns: ["hashicorp/google*"]
 
   - package-ecosystem: github-actions
-    directory: "/"
+    directory: "/" # also finds .github/actions/* (our composite action)
     schedule:
       interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Karachi
+    commit-message:
+      prefix: "deps(actions)"
     groups:
-      actions:
+      github-actions: # all action bumps in one PR per week
         patterns: ["*"]
