@@ -18,11 +18,6 @@ variable "app_repository" {
   type        = string
 }
 
-variable "budget_project_ids" {
-  description = "Projects whose spending counts toward the monthly budget."
-  type        = list(string)
-}
-
 variable "monthly_budget" {
   description = "Monthly budget amount, in the billing account's currency."
   type        = number

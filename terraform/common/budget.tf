@@ -2,13 +2,6 @@
 # IMPORTANT: a budget does NOT cap spending. It only emails you. Cloud bills keep running.
 # That's why we alert early (50%) and on FORECAST (the bill is heading past 100%).
 
-# Budgets want project NUMBERS, not IDs. A "data" block READS something that exists;
-# it never creates or changes it.
-data "google_project" "budgeted" {
-  for_each   = toset(var.budget_project_ids)
-  project_id = each.value
-}
-
 resource "google_monitoring_notification_channel" "email" {
   project      = var.project_id
   display_name = "Jajji DevOps email"
@@ -24,8 +17,12 @@ resource "google_billing_budget" "monthly" {
   billing_account = var.billing_account
   display_name    = "Jajji monthly"
 
+  # No "projects" list on purpose: the budget counts EVERYTHING billed to this account.
+  # The account is Jajji-only, so this covers bootstrap, common, production, staging and
+  # any project someone links later, with nothing to keep up to date.
+  # (A project list would also force CI to read every project, including jajji-bootstrap,
+  # where CI deliberately has no access.)
   budget_filter {
-    projects        = [for p in data.google_project.budgeted : "projects/${p.number}"]
     calendar_period = "MONTH"
   }
 
