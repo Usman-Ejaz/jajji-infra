@@ -1,5 +1,5 @@
 # The production stack reads these through "terraform_remote_state".
-# The app repo's GitHub variables also come from here (see docs/phase-2-terraform-guide.md).
+# The app repo's GitHub variables also come from here.
 
 output "project_id" {
   value = var.project_id

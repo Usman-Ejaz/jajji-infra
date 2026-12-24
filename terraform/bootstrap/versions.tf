@@ -27,15 +27,14 @@ terraform {
     }
   }
 
-  # STATE: Terraform's memory of what it created. The first apply has nowhere to store it
-  # yet (this stack creates the bucket), so it starts as a local file. After the first apply,
-  # uncomment this block and run:  terraform init -migrate-state
-  # Terraform then copies the local state into the bucket. See terraform/README.md, step 3.
-  #
-  # backend "gcs" {
-  #   bucket = "jajji-autos-tfstate"
-  #   prefix = "bootstrap"
-  # }
+  # STATE: Terraform's memory of what it created, stored in the bucket this stack creates.
+  # Chicken-and-egg: the very first apply ran with this block commented out (local state),
+  # then `terraform init -migrate-state` copied the state here. Rebuilding from zero? Comment
+  # it out again for that first apply.
+  backend "gcs" {
+    bucket = "jajji-autos-tfstate"
+    prefix = "bootstrap"
+  }
 }
 
 provider "google" {

@@ -59,7 +59,7 @@ resource "google_compute_disk_resource_policy_attachment" "data_daily" {
 # ACCEPTED SCANNER FINDING (Trivy GCP-0031, "instance has a public IP"):
 # Cloudflare must reach the VM, so it needs a public address. It's guarded by the firewall:
 # only Cloudflare (443) and IAP (22) can connect. A later upgrade that removes the public IP
-# completely is a Cloudflare Tunnel + Cloud NAT (see docs/phase-2-terraform-guide.md).
+# completely is a Cloudflare Tunnel + Cloud NAT.
 #trivy:ignore:GCP-0031
 resource "google_compute_instance" "app" {
   project      = var.project_id

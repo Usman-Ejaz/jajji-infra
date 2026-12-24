@@ -52,7 +52,7 @@ locals {
     "roles/iam.serviceAccountAdmin",         # create service accounts
     "roles/iam.serviceAccountUser",          # attach a service account to the VM
     "roles/iam.workloadIdentityPoolAdmin",   # WIF pool for the app repo
-    "roles/resourcemanager.projectIamAdmin", # grant roles inside the project (powerful: see README)
+    "roles/resourcemanager.projectIamAdmin", # grant roles inside the project (powerful: it can grant itself any role there)
     "roles/secretmanager.admin",             # create the secret "box" (never its value)
     "roles/storage.admin",                   # backup bucket
     "roles/artifactregistry.admin",          # image registry

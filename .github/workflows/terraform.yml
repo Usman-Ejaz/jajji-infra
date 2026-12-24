@@ -11,7 +11,7 @@
 # Google enforces it too: tf-apply only accepts tokens whose event is "workflow_dispatch"
 # on refs/heads/main (terraform/bootstrap/ci-identities.tf).
 #
-# The bootstrap stack is NOT here on purpose: only a human applies it (see terraform/README.md).
+# The bootstrap stack is NOT here on purpose: only a human applies it (it creates CI's own permissions).
 #
 # Security notes:
 #   • Every third-party action is pinned to a full commit SHA, not a tag. A tag can be moved

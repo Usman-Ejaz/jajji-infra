@@ -9,5 +9,5 @@ alert_email = "support.jajji.autos@gmail.com"
 machine_type = "e2-medium"
 data_disk_gb = 30
 
-# Flip to true once the site is live (step 9 in terraform/README.md).
+# Flip to true once the site is live and Cloudflare DNS points at the VM.
 enable_uptime_checks = false
