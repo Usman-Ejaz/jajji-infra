@@ -15,6 +15,10 @@ resource "google_service_account" "tf_plan" {
   account_id   = "tf-plan"
   display_name = "Terraform plan (CI, read-only)"
   description  = "Runs terraform plan on pull requests in ${var.infra_repository}. Cannot change resources."
+
+  # Terraform runs independent steps in parallel. Without this line it could try to create
+  # the account while the IAM API is still being switched on, and Google would refuse.
+  depends_on = [google_project_service.bootstrap]
 }
 
 resource "google_service_account" "tf_apply" {
@@ -22,6 +26,10 @@ resource "google_service_account" "tf_apply" {
   account_id   = "tf-apply"
   display_name = "Terraform apply (CI)"
   description  = "Runs terraform apply: manual run on main in ${var.infra_repository} only."
+
+  # Terraform runs independent steps in parallel. Without this line it could try to create
+  # the account while the IAM API is still being switched on, and Google would refuse.
+  depends_on = [google_project_service.bootstrap]
 }
 
 # ─── Roles per managed project ──────────────────────────────────────────────
