@@ -1,0 +1,33 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# site.yml: everything the VM needs before the app can be deployed on it.
+#
+# Terraform made the machine. Ansible makes it ready. The deploy workflow (Phase 4) only
+# copies files and runs "docker compose up".
+#
+# IDEMPOTENT: every task describes a STATE ("docker is installed", "the disk is mounted"),
+# not an action. Running this twice changes nothing the second time. So after any edit you
+# simply run it again, and it's also the way to repair a VM someone changed by hand.
+#
+# Run it with ./run.sh (from this folder). Useful extras:
+#   ./run.sh --check --diff         dry run: show what WOULD change, change nothing
+#   ./run.sh --tags docker          only the docker role
+#   ./run.sh --list-tasks           what would run, in order
+# ─────────────────────────────────────────────────────────────────────────────
+- name: Prepare the Jajji app server
+  hosts: app
+  become: true # tasks run with sudo (your OS Login user has admin rights on this VM)
+
+  # The order matters: each role relies on the ones before it.
+  roles:
+    - role: base # updates, automatic security patches, swap, kernel + SSH hardening
+      tags: [base]
+    - role: data_disk # format (only if empty) and mount the data disk at /mnt/data
+      tags: [data_disk]
+    - role: docker # Docker Engine + Compose, storing everything on the data disk
+      tags: [docker]
+    - role: ops_agent # ships logs and metrics (CPU, RAM, disk) to Google Cloud
+      tags: [ops_agent]
+    - role: jajji_host # /opt/jajji, registry login, Cloudflare origin certificate
+      tags: [jajji_host]
+    - role: backup # nightly MySQL + uploads backup to the GCS bucket
+      tags: [backup]

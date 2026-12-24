@@ -1,0 +1,38 @@
+# ─── backup: nightly database + uploads backup to the GCS bucket ─────────────
+#
+# A systemd TIMER instead of cron: you can see when it last ran and whether it worked
+#   systemctl list-timers jajji-backup.timer
+#   systemctl status jajji-backup          (last result)
+#   journalctl -u jajji-backup             (full output, also in Cloud Logging)
+# and "Persistent=true" means a backup missed while the VM was off runs at the next boot.
+
+- name: Install the backup script
+  ansible.builtin.template:
+    src: jajji-backup.sh.j2
+    dest: /usr/local/sbin/jajji-backup
+    owner: root
+    group: root
+    mode: "0750"
+
+- name: Install the systemd service and timer
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: /etc/systemd/system/{{ item }}
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - jajji-backup.service
+    - jajji-backup.timer
+  notify: Reload systemd
+
+# Handlers normally wait until the end of the play; the timer must be enabled with the new
+# unit files loaded, so run pending handlers now.
+- name: Load the new unit files before enabling them
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable the nightly timer
+  ansible.builtin.systemd_service:
+    name: jajji-backup.timer
+    enabled: true
+    state: started

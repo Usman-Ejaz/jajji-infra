@@ -1,0 +1,11 @@
+# Major version to stay on. Patch releases (29.10.1 → 29.10.2) install automatically
+# through unattended-upgrades; a new major (30) needs you to change this, read Docker's
+# release notes, and re-run Ansible. Find the newest with:
+#   apt-cache madison docker-ce    (on the VM)
+docker_major_version: "29"
+
+# The fingerprint of Docker's official signing key (https://docs.docker.com/engine/install/debian/).
+# We check the downloaded key against it, so a tampered key file is rejected.
+docker_gpg_fingerprint: 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+
+# docker_data_root lives in group_vars/all.yml: the backup role needs it too.

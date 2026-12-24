@@ -1,0 +1,25 @@
+# INVENTORY: which machines Ansible manages, and how to reach them.
+#
+# HOW THE CONNECTION WORKS (no public SSH port anywhere):
+#   your laptop ──ssh──► gcloud start-iap-tunnel ──HTTPS──► Google IAP ──► VM port 22
+#   - IAP checks your Google identity and IAM role before passing a single byte.
+#   - The firewall only lets port 22 in from IAP's range (35.235.240.0/20), see network.tf.
+#   - OS Login maps your Google account to a Linux user and checks your IAM role for sudo.
+# The host name below must be the VM's NAME in GCP: the tunnel command looks it up by name.
+
+all:
+  children:
+    app:
+      hosts:
+        jajji-app-1:
+      vars:
+        # "%h" is replaced by the host name above. --listen-on-stdin makes the tunnel act as
+        # the SSH transport itself (ProxyCommand), so no local port is opened.
+        # accept-new: trust the VM's host key the first time, refuse it if it ever changes
+        # (a changed key would mean a rebuilt VM or someone in the middle). Keys are kept in a
+        # separate file so they don't clash with your other servers.
+        ansible_ssh_common_args: >-
+          -o ProxyCommand="gcloud compute start-iap-tunnel %h 22 --listen-on-stdin
+          --project={{ gcp_project }} --zone={{ gcp_zone }} --verbosity=warning"
+          -o StrictHostKeyChecking=accept-new
+          -o UserKnownHostsFile=~/.ssh/jajji_known_hosts

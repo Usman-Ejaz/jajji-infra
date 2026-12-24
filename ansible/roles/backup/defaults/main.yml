@@ -1,0 +1,3 @@
+# When the nightly backup runs, in UTC. 21:30 UTC = 02:30 in Pakistan: the quietest time,
+# and BEFORE the 22:00 disk snapshot and the 22:30 update-reboot window.
+backup_time: "21:30"

@@ -1,0 +1,21 @@
+// Managed by Ansible (roles/base). Edit the role, not this file.
+//
+// Which repositories unattended-upgrades may update from. Debian's own file (50...) already
+// allows Debian and Debian-Security. We add:
+//   - Docker: patch releases of the pinned major version (see roles/docker, apt pin)
+//   - Google: the guest agent, gcloud and the Ops Agent
+// Google is matched by download site, not by origin name: Google's cloud-sdk-bookworm repo
+// wrongly calls itself "cloud-sdk-bullseye", so an origin pattern would silently miss it.
+// Check what a repo calls itself with: curl -s <repo>/dists/<suite>/Release | grep Origin
+Unattended-Upgrade::Origins-Pattern {
+        "origin=Docker,label=Docker CE";
+        "site=packages.cloud.google.com";
+};
+
+// Remove packages that are no longer needed, so the boot disk doesn't fill with old kernels.
+Unattended-Upgrade::Remove-Unused-Kernel-Packages "true";
+Unattended-Upgrade::Remove-Unused-Dependencies "true";
+
+// Reboot when an update needs it (kernel, libc), at a quiet hour (UTC).
+Unattended-Upgrade::Automatic-Reboot "{{ 'true' if base_auto_reboot else 'false' }}";
+Unattended-Upgrade::Automatic-Reboot-Time "{{ base_auto_reboot_time }}";

@@ -1,0 +1,167 @@
+# ─── base: the foundation every server should have ───────────────────────────
+
+# ── Packages ────────────────────────────────────────────────────────────────
+- name: Refresh the package list (skipped if refreshed in the last hour)
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Upgrade installed packages
+  ansible.builtin.apt:
+    upgrade: safe # never removes packages; "full" could
+  when: base_upgrade_packages | bool
+
+- name: Install tools the other roles and you need
+  ansible.builtin.apt:
+    name:
+      - ca-certificates # trust store for HTTPS downloads
+      - curl
+      - gnupg # verifies the signing keys of the Docker and Google repos
+      - python3-debian # lets Ansible manage .sources repo files (deb822 format)
+      - unattended-upgrades # automatic security patches
+      - apt-listchanges
+      - jq # read JSON on the command line
+      - htop # see what is using CPU and memory
+      - ncdu # see what is using disk space
+    state: present
+
+# ── Automatic security updates ──────────────────────────────────────────────
+# Debian already enables unattended-upgrades on this image. We add our own file
+# (52 sorts after Debian's 50, so our values win) instead of editing Debian's file,
+# which a package update could overwrite.
+- name: Configure unattended-upgrades (which repos, when to reboot)
+  ansible.builtin.template:
+    src: 52jajji-unattended-upgrades.j2
+    dest: /etc/apt/apt.conf.d/52jajji-unattended-upgrades
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Run the update check and the upgrade every day
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+    owner: root
+    group: root
+    mode: "0644"
+
+# ── Swap ────────────────────────────────────────────────────────────────────
+# filesize creates the file at exactly this size (and understands --check mode).
+# Swap can hold anything that was in RAM (passwords, keys): root-only.
+- name: Create the swap file
+  community.general.filesize:
+    path: "{{ base_swap_file }}"
+    size: "{{ base_swap_size_mb }}MiB"
+    owner: root
+    group: root
+    mode: "0600"
+  register: base_swap
+
+- name: Format it as swap (only when the file was just created or resized)
+  ansible.builtin.command: mkswap {{ base_swap_file }}
+  when: base_swap.changed and not ansible_check_mode
+  changed_when: true
+
+- name: Turn swap on at every boot
+  ansible.posix.mount:
+    path: none
+    src: "{{ base_swap_file }}"
+    fstype: swap
+    opts: sw
+    state: present
+
+# Read-only commands get check_mode: false: they really run during a --check dry run
+# (they change nothing), so the dry run works with real answers instead of guesses.
+- name: List active swap
+  ansible.builtin.command: swapon --show=NAME --noheadings
+  register: base_swap_active
+  changed_when: false
+  check_mode: false
+
+- name: Enable the swap file
+  ansible.builtin.command: swapon {{ base_swap_file }}
+  when: base_swap_file not in base_swap_active.stdout and not ansible_check_mode
+  changed_when: true
+
+# ── Kernel settings (sysctl) ────────────────────────────────────────────────
+# All in one file of our own, so it's obvious what we changed and easy to undo.
+# We do NOT touch net.ipv4.ip_forward: Docker turns it on and needs it.
+- name: Apply kernel settings
+  ansible.posix.sysctl:
+    name: "{{ item.name }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/90-jajji.conf
+    reload: true
+  loop:
+    # Memory
+    - { name: vm.swappiness, value: "{{ base_swappiness }}" }
+    # Network: ignore tricks that reroute or spoof traffic
+    - { name: net.ipv4.conf.all.accept_redirects, value: "0" } # don't let others change our routes
+    - { name: net.ipv4.conf.default.accept_redirects, value: "0" }
+    - { name: net.ipv4.conf.all.send_redirects, value: "0" } # we're not a router
+    - { name: net.ipv4.conf.all.accept_source_route, value: "0" } # sender can't choose the path
+    - { name: net.ipv4.conf.all.rp_filter, value: "1" } # drop packets with impossible source IPs
+    - { name: net.ipv4.conf.all.log_martians, value: "1" } # and log them
+    - { name: net.ipv4.tcp_syncookies, value: "1" } # survive SYN-flood attacks
+    - { name: net.ipv6.conf.all.accept_redirects, value: "0" }
+    # Kernel: hide addresses and logs from non-root users (makes exploits harder)
+    - { name: kernel.kptr_restrict, value: "2" }
+    - { name: kernel.dmesg_restrict, value: "1" }
+    - { name: fs.protected_symlinks, value: "1" }
+    - { name: fs.protected_hardlinks, value: "1" }
+  loop_control:
+    label: "{{ item.name }} = {{ item.value }}"
+
+# ── SSH hardening ───────────────────────────────────────────────────────────
+# A drop-in file: Debian's sshd_config reads sshd_config.d/*.conf FIRST, and for SSH the
+# first value wins, so these override the main file. We never touch the main file: the
+# Google guest agent writes the OS Login lines there.
+# "validate" runs sshd's own syntax check on the new file BEFORE it's put in place, so a
+# typo can't lock everyone out.
+- name: Harden the SSH server
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/90-jajji.conf
+    content: |
+      # Managed by Ansible (roles/base). Logins use OS Login keys only.
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+      PermitEmptyPasswords no
+      MaxAuthTries 3
+      X11Forwarding no
+      AllowAgentForwarding no
+      # Drop dead sessions after 10 minutes without a reply.
+      ClientAliveInterval 300
+      ClientAliveCountMax 2
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Reload ssh
+
+# ── Logs ────────────────────────────────────────────────────────────────────
+- name: Create the journald drop-in folder
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Cap the journal's disk use
+  ansible.builtin.copy:
+    dest: /etc/systemd/journald.conf.d/90-jajji.conf
+    content: |
+      # Managed by Ansible (roles/base).
+      [Journal]
+      Storage=persistent
+      SystemMaxUse={{ base_journal_max_use }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart journald
+
+# The clock stays on UTC on purpose: logs, cron times and Google's consoles all agree,
+# and there's no daylight-saving confusion. Convert to PKT (UTC+5) when reading.

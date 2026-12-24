@@ -1,0 +1,6 @@
+# ansible-lint: checks the playbook against best practices before it ever touches a server.
+# "production" is the strictest built-in profile. Run it from the ansible/ folder:
+#   ../.venv/bin/ansible-lint
+profile: production
+exclude_paths:
+  - .collections/

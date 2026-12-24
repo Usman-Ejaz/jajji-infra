@@ -1,0 +1,10 @@
+# Ansible collections (extra modules) this project uses, pinned to exact versions so a new
+# release can't change behaviour under you. Dependabot doesn't track these: check for
+# updates now and then at https://galaxy.ansible.com and bump them in a PR.
+#
+# Install: ansible-galaxy collection install -r requirements.yml
+collections:
+  - name: ansible.posix # mount, sysctl
+    version: 2.2.2
+  - name: community.general # filesystem (format a disk only if it's empty)
+    version: 14.1.0

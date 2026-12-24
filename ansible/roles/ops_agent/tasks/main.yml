@@ -1,0 +1,80 @@
+# ─── ops_agent: Google's agent for logs and metrics ──────────────────────────
+#
+# Without it, Google only sees the VM from the outside (CPU, network). With it:
+#   - memory, disk and swap usage per VM (the "disk > 85%" alert in monitoring.tf needs it)
+#   - every container's output in Cloud Logging, searchable, kept 30 days for free
+# It uses the VM's service account, which has logWriter + metricWriter (terraform iam.tf).
+
+# The URL ends in .gpg but Google serves the key as TEXT ("-----BEGIN PGP..."). apt picks the
+# format from the FILE NAME: .gpg = binary, .asc = text. Saved as .gpg, apt can't read it and
+# reports "NO_PUBKEY". So we save it as .asc. (Check a key file's format with: file <name>)
+- name: Download Google's package signing key
+  ansible.builtin.get_url:
+    url: https://packages.cloud.google.com/apt/doc/apt-key.gpg
+    dest: /etc/apt/keyrings/google-cloud.asc
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Read the key's fingerprint
+  ansible.builtin.command: gpg --show-keys --with-colons /etc/apt/keyrings/google-cloud.asc
+  register: ops_agent_key
+  changed_when: false
+  check_mode: false
+  failed_when: ops_agent_key.rc != 0 and not ansible_check_mode
+
+# Same idea as Docker's key check (roles/docker): reject a key file that isn't Google's.
+- name: Stop if the key isn't Google's repository signing key
+  ansible.builtin.assert:
+    that: ("fpr:::::::::" ~ ops_agent_gpg_fingerprint ~ ":") in ops_agent_key.stdout
+    fail_msg: Google's signing key does not match the expected fingerprint. Do NOT continue; investigate.
+  when: ops_agent_key.rc == 0
+
+# "-2" is the agent's major version, like Docker's pin: patches arrive automatically,
+# a new major means changing this name on purpose.
+- name: Add the Ops Agent repository (major version 2)
+  ansible.builtin.deb822_repository:
+    name: google-cloud-ops-agent
+    types: deb
+    uris: https://packages.cloud.google.com/apt
+    suites: google-cloud-ops-agent-{{ ansible_facts['distribution_release'] }}-2
+    components: main
+    architectures: amd64
+    signed_by: /etc/apt/keyrings/google-cloud.asc
+
+- name: Install the Ops Agent
+  ansible.builtin.apt:
+    name: google-cloud-ops-agent
+    state: present
+    update_cache: true # re-read the package lists first, so the newly added repo is seen
+
+- name: Configure what the agent collects
+  ansible.builtin.copy:
+    dest: /etc/google-cloud-ops-agent/config.yaml
+    content: |
+      # Managed by Ansible (roles/ops_agent).
+      #
+      # LOGS: read the systemd journal. Docker writes every container's output there
+      # (log-driver journald, roles/docker), and so do sshd, apt and the backup job.
+      # The agent's default reads /var/log/syslog, which Debian 12 doesn't have, so we
+      # replace the default pipeline's input with the journal.
+      #
+      # METRICS: not listed = the defaults (CPU, memory, disk, swap, network, processes).
+      logging:
+        receivers:
+          journald:
+            type: systemd_journald
+        service:
+          pipelines:
+            default_pipeline:
+              receivers: [journald]
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart ops agent
+
+- name: Start the agent now and at every boot
+  ansible.builtin.systemd_service:
+    name: google-cloud-ops-agent
+    enabled: true
+    state: started

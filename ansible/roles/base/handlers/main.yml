@@ -1,0 +1,12 @@
+# Handlers run ONCE at the end of the play, and only if a task that "notify"-ed them
+# actually changed something. So SSH reloads only when its config changed.
+
+- name: Reload ssh
+  ansible.builtin.service:
+    name: ssh
+    state: reloaded # reload, not restart: your current session stays connected
+
+- name: Restart journald
+  ansible.builtin.service:
+    name: systemd-journald
+    state: restarted

@@ -1,0 +1,5 @@
+# Fingerprint of Google's "Artifact Registry Repository Signer" key, which signs the
+# packages.cloud.google.com repos (Ops Agent, gcloud). Google rotates it now and then: if
+# the check fails, compare with https://cloud.google.com/compute/docs/troubleshooting/known-issues
+# or the key on a fresh Debian GCE image before changing this value.
+ops_agent_gpg_fingerprint: 35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3

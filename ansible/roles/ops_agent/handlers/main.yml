@@ -1,0 +1,4 @@
+- name: Restart ops agent
+  ansible.builtin.systemd_service:
+    name: google-cloud-ops-agent
+    state: restarted

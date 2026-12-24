@@ -42,3 +42,17 @@ updates:
     groups:
       github-actions: # all action bumps in one PR per week
         patterns: ["*"]
+
+  # Python tools for Ansible (ansible-core, ansible-lint), pinned in ansible/requirements.txt.
+  - package-ecosystem: pip
+    directory: "/ansible"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Karachi
+    commit-message:
+      prefix: "deps(ansible)"
+    groups:
+      ansible-tools:
+        patterns: ["*"]

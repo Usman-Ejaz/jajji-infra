@@ -1,0 +1,13 @@
+# Managed by Ansible (roles/backup).
+[Unit]
+Description=Run the Jajji backup every night
+
+[Timer]
+OnCalendar=*-*-* {{ backup_time }}:00 UTC
+# Missed it because the VM was off? Run at the next boot.
+Persistent=true
+# Start within 5 minutes of the time, not on the exact second.
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,7 @@
+# Python tools for working on this folder, pinned so your laptop and CI run the same
+# versions. Dependabot opens a PR when a new version comes out.
+#
+#   uv venv .venv && uv pip install --python .venv/bin/python -r ansible/requirements.txt
+#   (or: python3 -m venv .venv && .venv/bin/pip install -r ansible/requirements.txt)
+ansible-core==2.22.1
+ansible-lint==26.11.1

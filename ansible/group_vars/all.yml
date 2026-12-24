@@ -1,0 +1,35 @@
+# Settings shared by every role. Change a value here, re-run ./run.sh, and Ansible brings
+# the VM in line. Most values must match Terraform (terraform/production): the comment
+# says where each one comes from.
+
+# ── Google Cloud (terraform/production/terraform.tfvars) ────────────────────────────────
+gcp_project: jajji-autos
+gcp_region: me-central1
+gcp_zone: me-central1-a
+
+# ── Data disk (terraform/production/vm.tf: device_name = "data") ───────────────────────
+# Always the by-id path, NEVER /dev/sda or /dev/sdb: those letters can swap between boots.
+# (On this VM the data disk is sda and the boot disk is sdb, the opposite of what you'd guess.)
+data_disk_device: /dev/disk/by-id/google-data
+# Must match DATA_DIR in the app's .env (deploy/.env.example in jajji-platform).
+data_mount: /mnt/data
+# Where Docker keeps images, containers and VOLUMES: on the data disk, so the app's uploads
+# (volume app_storage) and Caddy's state survive a boot-disk rebuild and are in the snapshots.
+docker_data_root: "{{ data_mount }}/docker"
+
+# ── The app (deploy/compose.prod.yml in jajji-platform) ────────────────────────────────
+# The deploy script puts compose.prod.yml, .env and Caddyfile here.
+app_dir: /opt/jajji
+# Docker Compose project name ("name: jajji" in compose.prod.yml). Containers get the label
+# com.docker.compose.project=jajji, which is how the backup script finds MySQL.
+compose_project: jajji
+
+# ── Artifact Registry (terraform/common: registry in jajji-common) ─────────────────────
+registry_host: "{{ gcp_region }}-docker.pkg.dev"
+
+# ── Secret Manager boxes (terraform/production/secrets.tf) ─────────────────────────────
+origin_cert_secret: jajji-origin-cert
+origin_key_secret: jajji-origin-key
+
+# ── Backups (terraform/production/storage.tf: "${project_id}-backups") ─────────────────
+backup_bucket: "{{ gcp_project }}-backups"

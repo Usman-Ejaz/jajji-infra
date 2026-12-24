@@ -29,3 +29,7 @@ terraform.rc
 !*.env.example
 
 # KEEP .terraform.lock.hcl in git: it pins exact provider builds + checksums.
+
+# Python virtualenv for Ansible tools, and collections installed by ansible-galaxy.
+.venv/
+ansible/.collections/

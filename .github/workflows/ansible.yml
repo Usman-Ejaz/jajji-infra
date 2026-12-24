@@ -1,0 +1,65 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Ansible CI for jajji-infra: checks the playbook on every PR and merge.
+#
+#   Pull request / merge to main ──► 1 · Lint (syntax, ansible-lint, shellcheck)
+#
+# This workflow does NOT touch the VM. Applying is done from your laptop with
+# ansible/run.sh (through the IAP tunnel, as your own Google identity). Why not from CI yet:
+# CI would need its own identity with SSH + sudo on the VM, which is a powerful thing to
+# hand a pipeline. Server config changes rarely, so a person running it is the safer trade
+# for now. (Adding it later = a new service account in Terraform, like gha-deployer.)
+# ─────────────────────────────────────────────────────────────────────────────
+name: Ansible
+
+run-name: >-
+  ${{ github.event_name == 'pull_request' && format('Lint · PR #{0}', github.event.pull_request.number) || 'Lint · main' }}
+
+on:
+  pull_request:
+    paths:
+      - "ansible/**"
+      - ".github/workflows/ansible.yml"
+  push:
+    branches: [main]
+    paths:
+      - "ansible/**"
+      - ".github/workflows/ansible.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: 1 · Lint (syntax, ansible-lint, shellcheck)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: ansible
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Same pinned versions as your laptop (requirements.txt), so "passes locally" = "passes here".
+      - name: Install Ansible tools
+        run: |
+          python3 -m venv ../.venv
+          ../.venv/bin/pip install --quiet -r requirements.txt
+
+      - name: Install collections (pinned in requirements.yml)
+        run: ../.venv/bin/ansible-galaxy collection install -r requirements.yml
+
+      - name: Syntax check
+        run: ../.venv/bin/ansible-playbook site.yml --syntax-check
+
+      # The "production" profile (.ansible-lint) is the strictest built-in set of rules.
+      - name: ansible-lint
+        run: ../.venv/bin/ansible-lint
+
+      # The backup script is a Jinja template; replace {{ var }} with a dummy value so
+      # shellcheck can read it as plain bash. shellcheck is preinstalled on GitHub runners.
+      - name: shellcheck (backup script)
+        run: |
+          sed -e 's/{{ *[a-z_]* *}}/X/g' roles/backup/templates/jajji-backup.sh.j2 > /tmp/jajji-backup.sh
+          shellcheck /tmp/jajji-backup.sh
+          shellcheck run.sh

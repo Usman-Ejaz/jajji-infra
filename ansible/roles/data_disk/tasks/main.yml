@@ -1,0 +1,61 @@
+# ─── data_disk: the separate disk that holds everything worth keeping ────────
+#
+# WHY A SEPARATE DISK: the boot disk can be thrown away and rebuilt from Terraform +
+# Ansible at any time. The data disk (MySQL files, uploads, Docker volumes) can't. It has
+# its own daily snapshots (Terraform: vm.tf) and prevent_destroy.
+#
+# SAFETY: the format task runs ONLY when the disk has no filesystem at all. If there's
+# one, even an unexpected one, Ansible leaves it alone. It never reformats.
+
+- name: Check the data disk is attached
+  ansible.builtin.stat:
+    path: "{{ data_disk_device }}"
+  register: data_disk_dev
+
+- name: Stop if the disk isn't there (formatting the wrong disk would be a disaster)
+  ansible.builtin.assert:
+    that: data_disk_dev.stat.exists
+    fail_msg: >-
+      {{ data_disk_device }} not found. Is the disk attached in Terraform with
+      device_name = "data"? Check with: ls -l /dev/disk/by-id/
+
+# Options from Google's guide for persistent disks:
+#   -m 0           no space reserved for root (that's for boot disks; this is data only)
+#   lazy_*_init=0  initialise everything now, not slowly in the background later
+#   discard        tell Google which blocks are free (TRIM)
+- name: Format the disk as ext4 (ONLY if it has no filesystem yet)
+  community.general.filesystem:
+    dev: "{{ data_disk_device }}"
+    fstype: ext4
+    opts: -m 0 -E lazy_itable_init=0,lazy_journal_init=0,discard
+    force: false # the default, written out on purpose: never format a disk that has data
+
+# Mount by UUID: a property of the filesystem itself, so it's right even if the disk
+# moves to another device name.
+- name: Read the filesystem's UUID
+  ansible.builtin.command: blkid -s UUID -o value {{ data_disk_device }}
+  register: data_disk_uuid
+  changed_when: false
+  check_mode: false # read-only, so it runs in --check too
+  # In a --check run on a brand-new disk there's no filesystem yet, so no UUID: not an error.
+  failed_when: data_disk_uuid.rc != 0 and not ansible_check_mode
+
+# nofail: if the disk ever fails to attach, the VM still boots (so you can SSH in and
+# fix it) instead of hanging at boot. Docker refuses to start without the mount (see
+# roles/docker), so the app can't accidentally start on an empty folder.
+- name: Mount the data disk now and at every boot
+  ansible.posix.mount:
+    path: "{{ data_mount }}"
+    src: UUID={{ data_disk_uuid.stdout }}
+    fstype: ext4
+    opts: discard,defaults,nofail
+    state: mounted
+  when: data_disk_uuid.stdout | length > 0
+
+- name: Set the mount point's permissions
+  ansible.builtin.file:
+    path: "{{ data_mount }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"

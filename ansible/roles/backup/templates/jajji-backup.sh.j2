@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# ─────────────────────────────────────────────────────────────────────────────
+# Managed by Ansible (roles/backup). Edit the template in jajji-infra, not this file.
+#
+# Nightly backup of what can't be rebuilt:
+#   1. the MySQL database        → gs://{{ backup_bucket }}/mysql/YYYY/MM/DD/<time>.sql.gz
+#   2. uploaded files (volume)   → gs://{{ backup_bucket }}/uploads/YYYY/MM/DD/<time>.tar.gz
+#
+# WHY THIS AS WELL AS DISK SNAPSHOTS: a snapshot copies the disk at one instant, and MySQL
+# might be mid-write. A dump is a consistent, portable copy you can restore anywhere
+# (another VM, Cloud SQL, your laptop). Two independent kinds of backup = safer.
+#
+# WHY THE BUCKET IS SAFE EVEN IF THE VM IS HACKED: the VM's identity can only CREATE
+# objects (storage.objectCreator), not read, overwrite or delete them. And the bucket's
+# 7-day retention lock stops anyone, even an admin, deleting a backup earlier.
+#
+# Run it by hand:   sudo systemctl start jajji-backup && journalctl -u jajji-backup -f
+# ─────────────────────────────────────────────────────────────────────────────
+set -euo pipefail
+
+BUCKET="{{ backup_bucket }}"
+STAMP="$(date -u +%Y/%m/%d/%H%M%SZ)"   # sorts by date in the bucket; UTC like everything else
+VOLUME_DIR="{{ docker_data_root }}/volumes/{{ compose_project }}_app_storage/_data"
+
+# Work files go in a private temp folder that's removed however the script ends.
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+# ── Upload helper ───────────────────────────────────────────────────────────
+# Why curl and not "gcloud storage cp": gcloud READS the destination object before writing,
+# and the VM is deliberately write-only (objectCreator), so gcloud fails with a 403.
+# A plain upload through the Storage JSON API needs only "create". Two extra protections:
+#   ifGenerationMatch=0  Google refuses if an object with this name already exists, so a
+#                        backup can never overwrite another one.
+#   MD5 check            Google returns the checksum of what it stored; we compare it with
+#                        our file, so a corrupted upload fails loudly instead of silently.
+# The access token comes from the VM's metadata server (the VM's service account) and
+# lives for about an hour; it's never written to disk.
+upload() {
+  local file="$1" name="$2" type="$3" token response remote_md5 local_md5
+  token="$(curl -sSf -H "Metadata-Flavor: Google" \
+    http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token \
+    | jq -r .access_token)"
+  response="$(curl -sS --fail-with-body -X POST --data-binary @"$file" \
+    -H "Authorization: Bearer $token" -H "Content-Type: $type" \
+    "https://storage.googleapis.com/upload/storage/v1/b/$BUCKET/o?uploadType=media&ifGenerationMatch=0&name=$(jq -rn --arg n "$name" '$n|@uri')")"
+  remote_md5="$(jq -r .md5Hash <<<"$response")"
+  local_md5="$(openssl dgst -md5 -binary "$file" | base64)"
+  if [[ "$remote_md5" != "$local_md5" ]]; then
+    echo "Checksum mismatch for $name (local $local_md5, stored $remote_md5)" >&2
+    return 1
+  fi
+  echo "Uploaded gs://$BUCKET/$name ($(du -h "$file" | cut -f1), MD5 verified)"
+}
+
+# Find the MySQL container by the labels Docker Compose puts on it.
+mysql_id="$(docker ps -q \
+  --filter label=com.docker.compose.project={{ compose_project }} \
+  --filter label=com.docker.compose.service=mysql)"
+
+if [[ -z "$mysql_id" ]]; then
+  # Normal until the app is deployed for the first time (Phase 4). Exit 0 so this doesn't
+  # look like a failure; the message still shows up in the logs.
+  echo "MySQL container is not running: nothing to back up yet."
+  exit 0
+fi
+
+# ── 1. Database ─────────────────────────────────────────────────────────────
+# The dump runs INSIDE the MySQL container with the app user's credentials, which the
+# container already has as env variables. No password is stored in this script.
+#   MYSQL_PWD instead of -p: a password on the command line is visible in "ps" to every user.
+#   --single-transaction: a consistent snapshot WITHOUT locking tables, so the site keeps
+#                         working during the backup (works because tables are InnoDB).
+#   --no-tablespaces: avoids needing the PROCESS privilege, which the app user doesn't have.
+echo "Dumping the database…"
+docker exec "$mysql_id" sh -c '
+  MYSQL_PWD="$MYSQL_PASSWORD" exec mysqldump \
+    --user="$MYSQL_USER" \
+    --single-transaction --quick --no-tablespaces \
+    --routines --triggers --events \
+    "$MYSQL_DATABASE"' \
+  | gzip -6 > "$work/db.sql.gz"
+
+# Dump first, upload second: if mysqldump fails half-way, pipefail stops the script here
+# and a truncated file is never uploaded as if it were a good backup.
+gzip -t "$work/db.sql.gz"
+upload "$work/db.sql.gz" "mysql/$STAMP.sql.gz" application/gzip
+
+# ── 2. Uploaded files ───────────────────────────────────────────────────────
+if [[ -d "$VOLUME_DIR" ]]; then
+  echo "Archiving uploaded files…"
+  tar -C "$VOLUME_DIR" -czf "$work/uploads.tar.gz" .
+  upload "$work/uploads.tar.gz" "uploads/$STAMP.tar.gz" application/gzip
+fi
+
+echo "Backup finished: gs://$BUCKET/{mysql,uploads}/$STAMP"

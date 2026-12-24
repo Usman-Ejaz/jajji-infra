@@ -1,0 +1,14 @@
+# Restart Caddy so it loads a new certificate. Does nothing if the app isn't deployed yet
+# (no Caddy container): the deploy will start it with the new files anyway.
+# Containers are found by the labels Docker Compose puts on them, so this works no matter
+# what the container is called.
+- name: Restart caddy
+  ansible.builtin.shell: |
+    set -o pipefail
+    docker ps -q \
+      --filter label=com.docker.compose.project={{ compose_project }} \
+      --filter label=com.docker.compose.service=caddy \
+    | xargs -r docker restart
+  args:
+    executable: /bin/bash
+  changed_when: true

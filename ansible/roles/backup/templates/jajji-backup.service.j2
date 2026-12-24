@@ -1,0 +1,18 @@
+# Managed by Ansible (roles/backup).
+[Unit]
+Description=Jajji nightly backup (MySQL + uploads → Cloud Storage)
+# Needs Docker (to reach MySQL) and the data disk (where the uploads volume lives).
+Requires=docker.service
+After=docker.service network-online.target
+RequiresMountsFor={{ data_mount }}
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/jajji-backup
+# Be polite: lowest CPU and disk priority, so visitors don't notice the backup.
+Nice=10
+IOSchedulingClass=idle
+# Sandboxing: the script can't see home folders, gets its own /tmp, can't gain privileges.
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true

@@ -1,0 +1,112 @@
+# ─── jajji_host: everything specific to the Jajji app ─────────────────────────
+
+# ── The app folder ──────────────────────────────────────────────────────────
+# The deploy workflow (Phase 4) copies compose.prod.yml, Caddyfile, mysql/my.cnf and the
+# .env (with secrets) here. Root-only: 0750 = others can't even list it.
+- name: Create the app folders
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ app_dir }}", mode: "0750" }
+    - { path: "{{ app_dir }}/certs", mode: "0700" } # the origin certificate's private key
+  loop_control:
+    label: "{{ item.path }}"
+
+# ── Pulling images from Artifact Registry ───────────────────────────────────
+# A "credential helper" instead of a stored password: whenever Docker needs to pull from
+# me-central1-docker.pkg.dev it asks gcloud, which hands it a short-lived token for the
+# VM's service account (it has artifactregistry.reader on the repo, terraform iam.tf).
+# Nothing secret is written to this file.
+- name: Create root's Docker config folder
+  ansible.builtin.file:
+    path: /root/.docker
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Let Docker log in to Artifact Registry through gcloud
+  ansible.builtin.copy:
+    dest: /root/.docker/config.json
+    content: "{{ {'credHelpers': {registry_host: 'gcloud'}} | to_nice_json }}\n"
+    owner: root
+    group: root
+    mode: "0600"
+
+# ── Cloudflare origin certificate ───────────────────────────────────────────
+# Cloudflare connects to Caddy over HTTPS and, in "Full (strict)" mode, checks Caddy's
+# certificate. A Cloudflare ORIGIN certificate is free, lasts up to 15 years, and is trusted
+# only by Cloudflare (browsers never see it; they see Cloudflare's own certificate).
+#
+# The cert and key live in Secret Manager. We read them ON the VM with the VM's own
+# identity, so the key never passes through your laptop or Ansible's output (no_log).
+- name: Read the origin certificate from Secret Manager
+  ansible.builtin.command: >-
+    gcloud secrets versions access latest
+    --secret={{ origin_cert_secret }} --project={{ gcp_project }}
+  register: jajji_host_origin_cert
+  changed_when: false
+  check_mode: false # read-only, so a --check run shows whether the cert is there
+  failed_when: false # handled below: before you add the cert, this is expected to fail
+
+- name: Read the origin private key from Secret Manager
+  ansible.builtin.command: >-
+    gcloud secrets versions access latest
+    --secret={{ origin_key_secret }} --project={{ gcp_project }}
+  register: jajji_host_origin_key
+  changed_when: false
+  check_mode: false
+  failed_when: false
+  no_log: true # never print the private key, even with -vvv
+
+- name: Install the certificate for Caddy
+  when: jajji_host_origin_cert.rc == 0 and jajji_host_origin_key.rc == 0
+  block:
+    - name: Write the certificate (public, but kept with the key)
+      ansible.builtin.copy:
+        dest: "{{ app_dir }}/certs/origin.pem"
+        content: "{{ jajji_host_origin_cert.stdout }}\n"
+        owner: root
+        group: root
+        mode: "0600"
+      notify: Restart caddy
+
+    - name: Write the private key (root-only)
+      ansible.builtin.copy:
+        dest: "{{ app_dir }}/certs/origin.key"
+        content: "{{ jajji_host_origin_key.stdout }}\n"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+      notify: Restart caddy
+
+    # A cert and a key from two different "Create certificate" clicks look fine but break
+    # HTTPS. Compare their public keys: they must be identical.
+    - name: Check the certificate and key belong together
+      ansible.builtin.shell: |
+        set -o pipefail
+        cert=$(openssl x509 -in {{ app_dir }}/certs/origin.pem -noout -pubkey | sha256sum)
+        key=$(openssl pkey -in {{ app_dir }}/certs/origin.key -pubout | sha256sum)
+        [ "$cert" = "$key" ]
+      args:
+        executable: /bin/bash
+      changed_when: false
+
+    # Warn 30 days ahead (2592000 s). Origin certs can last 15 years, but if you chose a
+    # shorter one, this is your reminder.
+    - name: Check the certificate isn't about to expire
+      ansible.builtin.command: openssl x509 -in {{ app_dir }}/certs/origin.pem -noout -checkend 2592000
+      changed_when: false
+
+- name: Remind you to add the origin certificate
+  ansible.builtin.debug:
+    msg: >-
+      The origin certificate isn't in Secret Manager yet ({{ origin_cert_secret }},
+      {{ origin_key_secret }}), so Caddy can't serve HTTPS. Add it (runbook: "origin
+      certificate"), then re-run: ./run.sh --tags jajji_host
+  when: jajji_host_origin_cert.rc != 0 or jajji_host_origin_key.rc != 0

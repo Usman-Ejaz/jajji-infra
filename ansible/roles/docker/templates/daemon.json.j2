@@ -1,0 +1,10 @@
+{
+  "data-root": "{{ docker_data_root }}",
+  "log-driver": "journald",
+  "log-opts": {
+    "tag": "{{ '{{' }}.Name{{ '}}' }}"
+  },
+  "live-restore": true,
+  "no-new-privileges": true,
+  "userland-proxy": false
+}

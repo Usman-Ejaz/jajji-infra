@@ -1,0 +1,138 @@
+# ─── docker: Docker Engine + Compose from Docker's official repository ───────
+#
+# Why Docker's repo and not Debian's "docker.io" package: Debian's is older and has no
+# Compose v2 plugin, which compose.prod.yml needs.
+
+# ── 1. The signing key, verified ────────────────────────────────────────────
+- name: Create the folder for third-party repo keys
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download Docker's signing key
+  ansible.builtin.get_url:
+    url: https://download.docker.com/linux/debian/gpg
+    dest: /etc/apt/keyrings/docker.asc
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Read the key's fingerprint
+  ansible.builtin.command: gpg --show-keys --with-colons /etc/apt/keyrings/docker.asc
+  register: docker_key
+  changed_when: false
+  check_mode: false # read-only, so it runs in --check too
+  # In a --check run on a new VM the key wasn't really downloaded, so there's nothing to read.
+  failed_when: docker_key.rc != 0 and not ansible_check_mode
+
+# HTTPS proves the file came from download.docker.com. The fingerprint proves it's the key
+# Docker publishes in its docs, so even a compromised download server can't slip us a
+# different key and then serve signed malware.
+- name: Stop if the key isn't Docker's official key
+  ansible.builtin.assert:
+    that: ("fpr:::::::::" ~ docker_gpg_fingerprint ~ ":") in docker_key.stdout
+    fail_msg: Docker's signing key does not match the expected fingerprint. Do NOT continue; investigate.
+  when: docker_key.rc == 0
+
+# ── 2. The repository, pinned to one major version ──────────────────────────
+# signed_by: apt trusts this key ONLY for this repo (not for Debian's packages too).
+- name: Add Docker's repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types: deb
+    uris: https://download.docker.com/linux/debian
+    suites: "{{ ansible_facts['distribution_release'] }}"
+    components: stable
+    architectures: amd64
+    signed_by: /etc/apt/keyrings/docker.asc
+
+# apt "pinning": Pin-Priority 1001 makes apt prefer 29.x over anything newer, so a plain
+# "apt upgrade" (or unattended-upgrades) gets 29.x patches but never jumps to 30.
+- name: Pin Docker to major version {{ docker_major_version }}
+  ansible.builtin.copy:
+    dest: /etc/apt/preferences.d/docker
+    content: |
+      # Managed by Ansible (roles/docker). Change docker_major_version to move on.
+      Package: docker-ce docker-ce-cli docker-ce-rootless-extras
+      Pin: version 5:{{ docker_major_version }}.*
+      Pin-Priority: 1001
+    owner: root
+    group: root
+    mode: "0644"
+
+# ── 3. Settings, written BEFORE the first start ─────────────────────────────
+# Written first so Docker's very first start already uses the data disk; otherwise it would
+# create /var/lib/docker on the boot disk and we'd have to move it.
+- name: Create /etc/docker
+  ansible.builtin.file:
+    path: /etc/docker
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+# daemon.json can't hold comments (it's JSON), so here's what each setting does:
+#   data-root          images, containers and volumes live on the data disk
+#   log-driver journald  container output goes to the system journal; the Ops Agent ships
+#                      it to Cloud Logging. "docker logs" still works. The tag is the
+#                      container name, so you can filter by it in the Logs Explorer.
+#   live-restore       containers keep running while the Docker daemon restarts (upgrades)
+#   no-new-privileges  default for every container: a process can't gain rights via setuid
+#   userland-proxy     false = ports are forwarded by the kernel (iptables), not by a
+#                      docker-proxy process per port: faster, and fewer processes
+- name: Configure the Docker daemon
+  ansible.builtin.template:
+    src: daemon.json.j2
+    dest: /etc/docker/daemon.json
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart docker
+
+# MOST IMPORTANT SAFETY NET IN THIS ROLE: Docker waits for the data disk and refuses to
+# start without it. Otherwise, if the disk failed to attach at boot, Docker would start on
+# an EMPTY /mnt/data, and MySQL would happily create a brand-new empty database there.
+- name: Create the systemd drop-in folder for Docker
+  ansible.builtin.file:
+    path: /etc/systemd/system/docker.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Make Docker require the data disk
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/docker.service.d/10-data-disk.conf
+    content: |
+      # Managed by Ansible (roles/docker). Don't start Docker unless the data disk is mounted.
+      [Unit]
+      RequiresMountsFor={{ data_mount }}
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart docker
+
+# ── 4. Install ──────────────────────────────────────────────────────────────
+- name: Install Docker Engine and the Compose plugin
+  ansible.builtin.apt:
+    name:
+      - docker-ce
+      - docker-ce-cli
+      - containerd.io
+      - docker-compose-plugin # the "docker compose" command
+    state: present
+    update_cache: true # re-read the package lists first, so the newly added repo is seen
+
+- name: Start Docker now and at every boot
+  ansible.builtin.systemd_service:
+    name: docker
+    enabled: true
+    state: started
+    daemon_reload: true
+
+# Nobody is added to the "docker" group on purpose: being in that group is equal to
+# having root (you can mount / into a container). Use "sudo docker ..." instead; sudo
+# rights come from OS Login IAM roles, are logged, and can be revoked centrally.
