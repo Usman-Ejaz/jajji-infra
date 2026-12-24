@@ -16,6 +16,11 @@ resource "google_service_account" "vm" {
   account_id   = "jajji-app-vm"
   display_name = "Jajji app VM"
   description  = "Identity of jajji-app-1. Logs, metrics, its secret, image pulls, backup uploads."
+
+  # Nothing above references the API resource, so Terraform can't see that this has to
+  # wait for it, and would create both at the same time (Google: "API not enabled").
+  # depends_on spells out the hidden dependency.
+  depends_on = [google_project_service.apis]
 }
 
 resource "google_project_iam_member" "vm" {
@@ -60,6 +65,11 @@ resource "google_service_account" "deployer" {
   account_id   = "gha-deployer"
   display_name = "GitHub Actions deployer"
   description  = "SSH via IAP to jajji-app-1 to run deploy.sh. Used by ${local.common.app_repository} (main branch only)."
+
+  # Nothing above references the API resource, so Terraform can't see that this has to
+  # wait for it, and would create both at the same time (Google: "API not enabled").
+  # depends_on spells out the hidden dependency.
+  depends_on = [google_project_service.apis]
 }
 
 # Only a job of the app repo running on main (a push/merge to main deploys). PR branches

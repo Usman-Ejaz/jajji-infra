@@ -47,6 +47,11 @@ resource "google_compute_resource_policy" "daily_snapshot" {
       }
     }
   }
+
+  # Nothing above references the API resource, so Terraform can't see that this has to
+  # wait for it, and would create both at the same time (Google: "API not enabled").
+  # depends_on spells out the hidden dependency.
+  depends_on = [google_project_service.apis]
 }
 
 resource "google_compute_disk_resource_policy_attachment" "data_daily" {

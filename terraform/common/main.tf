@@ -72,6 +72,11 @@ resource "google_service_account" "image_pusher" {
   account_id   = "ci-image-pusher"
   display_name = "CI image pusher"
   description  = "Pushes images to Artifact Registry from ${var.app_repository} (main branch only)."
+
+  # Nothing above references the API resource, so Terraform can't see that this has to
+  # wait for it, and would create both at the same time (Google: "API not enabled").
+  # depends_on spells out the hidden dependency.
+  depends_on = [google_project_service.apis]
 }
 
 # Write access on THIS repository only, not on the whole project.
